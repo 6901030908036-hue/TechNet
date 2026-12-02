@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Simulation: อุปกรณ์เครือข่ายและระบบคอมพิวเตอร์</title>
+    <!-- โหลด Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลดฟอนต์ภาษาไทย Prompt และ Sarabun -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- โหลด Three.js r128 และ OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                        body: ['Sarabun', 'sans-serif'],
+                    },
+                    colors: {
+                        cyber: {
+                            950: '#030816',
+                            900: '#0a1428',
+                            800: '#112240',
+                            500: '#00a8e8',
+                            400: '#38bdf8',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #030816;
+            user-select: none;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Glassmorphism UI Panels */
+        .glass-panel {
+            background: rgba(10, 20, 40, 0.78);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(56, 189, 248, 0.22);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+
+        /* ป้ายชื่อลอยเหนือโมเดล 3D */
+        .device-label {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: transform 0.2s ease, opacity 0.25s ease, border-color 0.2s ease;
+            z-index: 10;
+        }
+        .device-label:hover {
+            transform: translate(-50%, -108%) scale(1.06);
+            z-index: 20;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.4);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="font-sans text-slate-100 antialiased">
+
+    <!-- ==================== 1. พื้นที่แสดงผล 3D CANVAS ==================== -->
+    <div id="canvas-container"></div>
+
+    <!-- เลเยอร์สำหรับป้ายชื่ออุปกรณ์ที่ฉายพิกัดจาก 3D -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- ==================== 2. TOP HUD HEADER ==================== -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+        <!-- แบรนด์และชื่อโปรแกรม -->
+        <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyber-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyber-500/30 shrink-0">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-sm sm:text-base text-white leading-tight">NetSys 3D Lab</h1>
+                    <span class="px-2 py-0.5 rounded-full bg-cyber-500/20 text-cyber-400 text-[10px] font-semibold border border-cyber-500/30">Interactive 3D</span>
+                </div>
+                <p class="text-[11px] text-slate-400 hidden sm:block">จำลองอุปกรณ์เครือข่ายและระบบคอมพิวเตอร์</p>
+            </div>
+        </div>
+
+        <!-- ปุ่มมุมมองกล้อง (Camera Presets) และปุ่มเสริม -->
+        <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 sm:gap-1.5 pointer-events-auto overflow-x-auto max-w-full">
+            <button onclick="setCameraPreset('overview')" id="cam-overview" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-cyber-500 text-cyber-950 font-semibold transition-all whitespace-nowrap">
+                ภาพรวมระบบ
+            </button>
+            <button onclick="setCameraPreset('network')" id="cam-network" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition-all whitespace-nowrap">
+                แกนหลักเครือข่าย
+            </button>
+            <button onclick="setCameraPreset('computer')" id="cam-computer" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition-all whitespace-nowrap">
+                ระบบคอมพิวเตอร์
+            </button>
+            <div class="h-5 w-[1px] bg-slate-700 mx-0.5"></div>
+            <button onclick="toggleLabels()" id="toggle-labels-btn" class="px-2.5 py-1.5 rounded-xl text-xs font-medium text-cyber-400 hover:bg-slate-800 transition-all flex items-center gap-1 whitespace-nowrap" title="เปิด/ปิดป้ายชื่อ 3D">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+                <span class="hidden md:inline">ป้ายชื่อ</span>
+            </button>
+            <button onclick="openQuizModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500 hover:text-slate-950 transition-all flex items-center gap-1.5 whitespace-nowrap">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>แบบทดสอบ</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== 3. แถบสถานะการจำลองแบบเรียลไทม์ (LIVE SIMULATION BANNER) ==================== -->
+    <div id="sim-status-bar" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-2xl pointer-events-none transition-all duration-300">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 border-cyber-500/40 flex items-center gap-3">
+            <span id="sim-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-cyber-400 animate-ping shrink-0"></span>
+            <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-2">
+                    <span id="sim-mode-title" class="text-xs font-bold text-cyber-400 uppercase tracking-wide">โหมดสำรวจอิสระ (Interactive Explore)</span>
+                    <span id="sim-step-counter" class="text-[11px] font-mono text-slate-400">คลิกที่โมเดล 3D เพื่อดูข้อมูล</span>
+                </div>
+                <p id="sim-live-log" class="font-body text-xs sm:text-sm text-slate-200 truncate mt-0.5">
+                    ลากเมาส์เพื่อหมุนมุมมอง 360° • เลื่อนลูกกลิ้งเพื่อซูม • กดปุ่มจำลองด้านล่างเพื่อดูการวิ่งของข้อมูล
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 4. แผงควบคุมการจำลองด้านล่าง (SIMULATION CONTROLS) ==================== -->
+    <div class="fixed bottom-3 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-auto z-30 pointer-events-none">
+        <div class="glass-panel rounded-2xl p-2 flex flex-wrap sm:flex-nowrap items-center justify-center gap-2 pointer-events-auto">
+            <span class="text-[11px] font-semibold text-slate-400 px-2 hidden lg:inline">จำลองการทำงาน:</span>
+            
+            <!-- ปุ่ม 1: Normal Web Traffic -->
+            <button onclick="startSimulation('normal')" id="btn-sim-normal" class="sim-btn flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition-all flex items-center justify-center gap-2 whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                <span>1. ส่งข้อมูลเว็บปกติ</span>
+            </button>
+
+            <!-- ปุ่ม 2: Cyber Attack Simulation -->
+            <button onclick="startSimulation('attack')" id="btn-sim-attack" class="sim-btn flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition-all flex items-center justify-center gap-2 whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                <span>2. จำลองการโจมตี (Firewall)</span>
+            </button>
+
+            <!-- ปุ่ม 3: Computer System IPOS -->
+            <button onclick="startSimulation('ipos')" id="btn-sim-ipos" class="sim-btn flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition-all flex items-center justify-center gap-2 whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span>3. วงจรคอมพิวเตอร์ (IPOS)</span>
+            </button>
+
+            <!-- ปุ่มหยุดการจำลอง -->
+            <button onclick="stopSimulation()" id="btn-sim-stop" class="hidden px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition-all">
+                หยุด
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== 5. รายชื่ออุปกรณ์ด้านซ้าย (COLLAPSIBLE SIDEBAR) ==================== -->
+    <aside class="fixed left-3 top-36 z-20 hidden xl:block w-60 pointer-events-auto">
+        <div class="glass-panel rounded-2xl p-3">
+            <div class="flex items-center justify-between px-2 pb-2 mb-2 border-b border-slate-800">
+                <span class="text-xs font-bold text-slate-300">อุปกรณ์ในฉาก 3D (8 รายการ)</span>
+            </div>
+            <div id="sidebar-device-list" class="space-y-1 max-h-[55vh] overflow-y-auto pr-1">
+                <!-- รายการจะถูกสร้างอัตโนมัติด้วย JS -->
+            </div>
+        </div>
+    </aside>
+
+    <!-- ==================== 6. การ์ดแสดงรายละเอียดอุปกรณ์ด้านขวา (INSPECTOR CARD) ==================== -->
+    <aside id="inspector-panel" class="fixed right-3 top-36 bottom-20 sm:bottom-auto z-30 w-[calc(100%-1.5rem)] sm:w-96 translate-x-[115%] transition-transform duration-300 ease-out pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-5 border-cyber-500/40 max-h-full overflow-y-auto">
+            <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3 mb-3">
+                <div>
+                    <span id="insp-category" class="inline-block px-2.5 py-0.5 rounded-full bg-cyber-500/20 text-cyber-400 text-[11px] font-semibold mb-1">หมวดหมู่อุปกรณ์</span>
+                    <h2 id="insp-title" class="text-lg sm:text-xl font-bold text-white leading-snug">ชื่ออุปกรณ์</h2>
+                    <p id="insp-subtitle" class="text-xs text-slate-400 font-mono mt-0.5">OSI Layer / System Role</p>
+                </div>
+                <button onclick="closeInspector()" class="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors" aria-label="ปิดหน้าต่าง">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- หน้าที่การทำงานหลัก -->
+            <div class="mb-4">
+                <h3 class="text-xs font-bold text-cyber-400 uppercase tracking-wider mb-1.5">หน้าที่การทำงานหลัก</h3>
+                <p id="insp-desc" class="font-body text-sm text-slate-200 leading-relaxed">
+                    รายละเอียดการทำงานของอุปกรณ์...
+                </p>
+            </div>
+
+            <!-- องค์ประกอบย่อย / ตัวอย่าง -->
+            <div class="mb-4 bg-slate-900/80 rounded-2xl p-3.5 border border-slate-800">
+                <h3 class="text-xs font-bold text-slate-300 mb-1.5">องค์ประกอบสำคัญ / การประยุกต์ใช้</h3>
+                <p id="insp-details" class="font-body text-xs text-slate-300 leading-relaxed">
+                    รายละเอียดเพิ่มเติม...
+                </p>
+            </div>
+
+            <!-- ข้อมูลจำเพาะทางเทคนิคจำลอง -->
+            <div>
+                <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">สถานะจำลองในระบบ (Telemetry)</h3>
+                <div id="insp-specs" class="grid grid-cols-2 gap-2 text-xs font-mono">
+                    <!-- แสดงค่า IP, MAC, Status -->
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ==================== 7. MODAL แบบทดสอบความรู้ (QUIZ MODAL) ==================== -->
+    <div id="quiz-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+        <div class="glass-panel rounded-3xl max-w-xl w-full p-6 sm:p-8 border-cyber-500/40 relative max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-4 mb-5">
+                <div>
+                    <span class="text-xs font-semibold text-cyber-400">ทบทวนความรู้จาก 3D Lab</span>
+                    <h2 class="text-xl font-bold text-white">แบบทดสอบอุปกรณ์เครือข่ายและระบบคอมพิวเตอร์</h2>
+                </div>
+                <button onclick="closeQuizModal()" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div id="quiz-content">
+                <div class="flex items-center justify-between text-xs text-slate-400 mb-4">
+                    <span id="q-progress" class="font-semibold text-cyber-400">ข้อที่ 1 / 5</span>
+                    <span id="q-score">คะแนน: 0</span>
+                </div>
+                <h3 id="q-text" class="text-base sm:text-lg font-bold text-white mb-5 leading-snug">คำถาม...</h3>
+                <div id="q-options" class="space-y-2.5"></div>
+                <div id="q-feedback" class="hidden mt-5 p-3.5 rounded-2xl text-xs sm:text-sm font-body leading-relaxed border"></div>
+                <div class="mt-6 flex justify-end">
+                    <button id="q-next-btn" onclick="nextQuizQuestion()" class="hidden px-5 py-2.5 rounded-xl bg-cyber-500 hover:bg-cyber-400 text-cyber-950 font-semibold text-xs sm:text-sm transition-all">
+                        ข้อถัดไป
+                    </button>
+                </div>
+            </div>
+
+            <div id="quiz-summary" class="hidden text-center py-6">
+                <div class="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                </div>
+                <h3 class="text-2xl font-bold text-white mb-1">สรุปคะแนนของคุณ</h3>
+                <p id="q-final-score" class="text-3xl font-bold text-cyber-400 my-3">5 / 5</p>
+                <p id="q-final-msg" class="font-body text-sm text-slate-300 mb-6">คำอธิบายผลคะแนน</p>
+                <div class="flex justify-center gap-3">
+                    <button onclick="restartQuiz()" class="px-5 py-2.5 rounded-xl bg-cyber-500 text-cyber-950 font-semibold text-xs sm:text-sm">ทำอีกครั้ง</button>
+                    <button onclick="closeQuizModal()" class="px-5 py-2.5 rounded-xl bg-slate-800 text-white font-medium text-xs sm:text-sm">กลับสู่ฉาก 3D</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== JAVASCRIPT: THREE.JS 3D SIMULATION ENGINE ==================== -->
+    <script>
+        // ==========================================
+        // 1. ฐานข้อมูลอุปกรณ์เครือข่ายและระบบคอมพิวเตอร์
+        // ==========================================
+        const DEVICES_INFO = {
+            internet: {
+                id: 'internet',
+                name: 'อินเทอร์เน็ต (Internet / Cloud)',
+                shortName: '1. Internet Cloud',
+                category: 'เครือข่ายภายนอก (WAN)',
+                layer: 'Global Network / ISP Backbone',
+                pos: new THREE.Vector3(-12, 3.2, -4),
+                camOffset: new THREE.Vector3(-12, 5.5, 4.5),
+                color: '#38bdf8',
+                desc: 'เครือข่ายสาธารณะขนาดใหญ่ที่เชื่อมโยงเซิร์ฟเวอร์และเครือข่ายทั่วโลกเข้าด้วยกัน ทำหน้าที่เป็นแหล่งข้อมูล เว็บไซต์ ระบบคลาวด์ และบริการออนไลน์ต่างๆ',
+                details: 'เชื่อมต่อผ่านโครงข่ายใยแก้วนำแสงความเร็วสูง (Fiber Optic Backbone) ของผู้ให้บริการอินเทอร์เน็ต (ISP) ใช้โปรโตคอล TCP/IP ในการสื่อสาร',
+                specs: [
+                    { label: 'Public IP', value: '203.150.24.10' },
+                    { label: 'Protocol', value: 'HTTPS / TCP/IP' },
+                    { label: 'Bandwidth', value: '10 Gbps Fiber' },
+                    { label: 'Status', value: 'ONLINE' }
+                ]
+            },
+            modem: {
+                id: 'modem',
+                name: 'โมเด็ม (Modem / ONT)',
+                shortName: '2. Modem / ONT',
+                category: 'อุปกรณ์แปลงสัญญาณ',
+                layer: 'OSI Layer 1 (Physical Layer)',
+                pos: new THREE.Vector3(-7.5, 0.8, -3),
+                camOffset: new THREE.Vector3(-7.5, 3.2, 2.5),
+                color: '#60a5fa',
+                desc: 'ทำหน้าที่แปลงสัญญาณ (Modulation & Demodulation) ระหว่างสัญญาณแสง Fiber Optic หรือสัญญาณแอนะล็อกจากผู้ให้บริการอินเทอร์เน็ต ให้เป็นสัญญาณดิจิทัลที่อุปกรณ์เครือข่ายเข้าใจ',
+                details: 'ในระบบ Fiber Optic ปัจจุบันมักเรียกว่า ONT (Optical Network Terminal) ทำหน้าที่รับสายใยแก้วนำแสงเข้าสู่ตัวอาคารเป็นด่านแรก',
+                specs: [
+                    { label: 'Interface', value: 'GPON Fiber SC/APC' },
+                    { label: 'LAN Port', value: '2.5GbE RJ45' },
+                    { label: 'Signal', value: '-16.5 dBm (ปกติ)' },
+                    { label: 'Status', value: 'SYNCED' }
+                ]
+            },
+            firewall: {
+                id: 'firewall',
+                name: 'ไฟร์วอลล์ (Hardware Firewall)',
+                shortName: '3. Firewall',
+                category: 'ความปลอดภัยเครือข่าย',
+                layer: 'OSI Layer 3 - 7 (Security Filtering)',
+                pos: new THREE.Vector3(-3, 1.0, -2.5),
+                camOffset: new THREE.Vector3(-3, 3.5, 3.2),
+                color: '#f43f5e',
+                desc: 'อุปกรณ์รักษาความปลอดภัยเครือข่าย ทำหน้าที่ตรวจสอบ คัดกรอง และควบคุมแพ็กเก็ตข้อมูลที่วิ่งเข้า-ออกตามกฎที่ตั้งไว้ เพื่อป้องกันแฮกเกอร์ มัลแวร์ และการโจมตีทางไซเบอร์',
+                details: 'มีเกราะพลังงานเสมือน (Packet Inspection) คอยตรวจจับทราฟฟิกที่ผิดปกติ หากพบการบุกรุกจะทำการบล็อก (Drop Packet) ทันที',
+                specs: [
+                    { label: 'Security Mode', value: 'IDS / IPS Active' },
+                    { label: 'Threat Blocked', value: '1,420 Packets' },
+                    { label: 'Throughput', value: '4.5 Gbps' },
+                    { label: 'Shield', value: 'ACTIVE' }
+                ]
+            },
+            router: {
+                id: 'router',
+                name: 'เราเตอร์ (Enterprise Router)',
+                shortName: '4. Router',
+                category: 'อุปกรณ์จัดเส้นทางหลัก',
+                layer: 'OSI Layer 3 (Network Layer)',
+                pos: new THREE.Vector3(1.5, 0.9, -2),
+                camOffset: new THREE.Vector3(1.5, 3.4, 3.2),
+                color: '#00a8e8',
+                desc: 'ทำหน้าที่หาเส้นทางที่ดีที่สุดในการส่งข้อมูลข้ามเครือข่าย (Routing) แปลงที่อยู่ IP ภายในให้สื่อสารกับอินเทอร์เน็ตได้ (NAT) และแจกหมายเลข IP Address อัตโนมัติ (DHCP)',
+                details: 'เปรียบเสมือน "ผู้ควบคุมการจราจร" ของเครือข่าย คอยแยกแยะว่าข้อมูลชุดใดควรส่งออกสู่อินเทอร์เน็ต และชุดใดควรส่งไปยังอุปกรณ์ภายในองค์กร',
+                specs: [
+                    { label: 'Gateway IP', value: '192.168.1.1' },
+                    { label: 'DHCP Pool', value: '.100 - .250' },
+                    { label: 'NAT', value: 'Enabled' },
+                    { label: 'Routing', value: 'OSPF / Static' }
+                ]
+            },
+            switch: {
+                id: 'switch',
+                name: 'สวิตช์เครือข่าย (Network Switch)',
+                shortName: '5. Network Switch',
+                category: 'อุปกรณ์กระจายสัญญาณ LAN',
+                layer: 'OSI Layer 2 (Data Link Layer)',
+                pos: new THREE.Vector3(6, 0.85, -1.5),
+                camOffset: new THREE.Vector3(6, 3.3, 3.5),
+                color: '#818cf8',
+                desc: 'เชื่อมต่ออุปกรณ์หลายเครื่องในวงเครือข่ายเดียวกัน (LAN) เข้าด้วยกัน โดยจดจำหมายเลข MAC Address ของแต่ละพอร์ต ทำให้ส่งข้อมูลตรงไปยังเครื่องเป้าหมายได้อย่างแม่นยำโดยไม่ชนกัน',
+                details: 'พัฒนาต่อยอดจาก Hub ทำให้ทุกพอร์ตสามารถรับ-ส่งข้อมูลพร้อมกันด้วยความเร็วเต็มสปีด (Full-Duplex) มีพอร์ต RJ45 และไฟสถานะ LED แสดงการเชื่อมต่อ',
+                specs: [
+                    { label: 'Ports', value: '24x Gigabit RJ45' },
+                    { label: 'Switching', value: 'MAC Table (L2)' },
+                    { label: 'Duplex', value: 'Full-Duplex 1Gbps' },
+                    { label: 'VLAN', value: 'VLAN 10, 20' }
+                ]
+            },
+            ap: {
+                id: 'ap',
+                name: 'จุดกระจายสัญญาณไร้สาย (Access Point)',
+                shortName: '6. Access Point (Wi-Fi)',
+                category: 'เครือข่ายไร้สาย (WLAN)',
+                layer: 'OSI Layer 1 & 2 (Wireless)',
+                pos: new THREE.Vector3(5.5, 3.6, 2.8),
+                camOffset: new THREE.Vector3(5.5, 4.8, 7.5),
+                color: '#c084fc',
+                desc: 'แปลงสัญญาณข้อมูลจากสายเคเบิลเครือข่าย (LAN) ให้เป็นคลื่นวิทยุไร้สาย (Wi-Fi) เพื่อให้อุปกรณ์พกพาอย่างสมาร์ตโฟน โน้ตบุ๊ก และแท็บเล็ตเชื่อมต่อเครือข่ายได้อย่างอิสระ',
+                details: 'รองรับมาตรฐาน Wi-Fi 6 (802.11ax) กระจายคลื่นความถี่ 2.4 GHz และ 5 GHz พร้อมระบบเข้ารหัสความปลอดภัย WPA3',
+                specs: [
+                    { label: 'Standard', value: 'Wi-Fi 6 (802.11ax)' },
+                    { label: 'SSID', value: 'NetSys_Corporate_5G' },
+                    { label: 'Security', value: 'WPA3-Enterprise' },
+                    { label: 'Clients', value: '18 Devices' }
+                ]
+            },
+            computer: {
+                id: 'computer',
+                name: 'ระบบคอมพิวเตอร์ (Computer System)',
+                shortName: '7. ระบบคอมพิวเตอร์ (PC)',
+                category: 'ฮาร์ดแวร์ • ซอฟต์แวร์ • บุคลากร • ข้อมูล',
+                layer: 'End Host & IPOS Processing System',
+                pos: new THREE.Vector3(10.5, 1.3, 1.5),
+                camOffset: new THREE.Vector3(10.5, 3.6, 6.2),
+                color: '#34d399',
+                desc: 'ระบบคอมพิวเตอร์ประกอบด้วย 4 องค์ประกอบหลักที่ทำงานร่วมกัน ได้แก่ 1) ฮาร์ดแวร์ (ตัวเครื่อง จอ คีย์บอร์ด) 2) ซอฟต์แวร์ (OS และโปรแกรม) 3) บุคลากร (ผู้ใช้งาน) และ 4) ข้อมูล/สารสนเทศ',
+                details: 'ทำงานตามวงจร IPOS: รับข้อมูล (Input: คีย์บอร์ด/เมาส์) -> ประมวลผล (Process: CPU/RAM ในเคส) -> แสดงผล (Output: จอภาพ) -> จัดเก็บข้อมูล (Storage: SSD)',
+                specs: [
+                    { label: 'Local IP', value: '192.168.1.105' },
+                    { label: 'MAC Address', value: 'A4:83:E7:2B:91:04' },
+                    { label: 'CPU / RAM', value: '8-Core / 32GB DDR5' },
+                    { label: 'OS Software', value: 'NetSys OS v12' }
+                ]
+            },
+            mobile: {
+                id: 'mobile',
+                name: 'อุปกรณ์ไร้สาย (Wireless Laptop & Mobile)',
+                shortName: '8. อุปกรณ์ไร้สาย (Wi-Fi Client)',
+                category: 'อุปกรณ์ปลายทางไร้สาย (End Device)',
+                layer: 'Application & Wireless Client',
+                pos: new THREE.Vector3(2.2, 0.9, 3.8),
+                camOffset: new THREE.Vector3(2.2, 3.0, 7.5),
+                color: '#fbbf24',
+                desc: 'อุปกรณ์คอมพิวเตอร์พกพาที่ติดตั้งการ์ดเครือข่ายไร้สาย (Wireless NIC) เพื่อรับ-ส่งข้อมูลผ่านคลื่นวิทยุกับ Access Point โดยไม่ต้องใช้สาย LAN',
+                details: 'เหมาะสำหรับการทำงานที่ต้องการความคล่องตัว สามารถเข้าถึงอินเทอร์เน็ตและทรัพยากรบนเครือข่ายองค์กรได้เช่นเดียวกับเครื่องตั้งโต๊ะ',
+                specs: [
+                    { label: 'Local IP', value: '192.168.1.112' },
+                    { label: 'Connection', value: 'Wi-Fi 5GHz (866Mbps)' },
+                    { label: 'NIC', value: 'Wi-Fi 6 AX201' },
+                    { label: 'Signal', value: '-48 dBm (ดีเยี่ยม)' }
+                ]
+            }
+        };
+
+        // ==========================================
+        // 2. ตั้งค่าฉาก THREE.JS, กล้อง และแสง
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x030816);
+        scene.fog = new THREE.FogExp2(0x030816, 0.024);
+
+        const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 150);
+        camera.position.set(0, 11, 18);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // OrbitControls สำหรับการหมุน ซูม และเลื่อนกล้อง
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.maxPolarAngle = Math.PI / 2 - 0.05; // ป้องกันไม่ให้กล้องมุดใต้พื้น
+        controls.minDistance = 3.5;
+        controls.maxDistance = 32;
+        controls.target.set(0, 1.2, 0);
+
+        // ระบบแสงสว่าง (Lighting)
+        const ambientLight = new THREE.AmbientLight(0x94a3b8, 0.75);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(10, 18, 12);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+
+        const cyanPointLight = new THREE.PointLight(0x00a8e8, 1.5, 25);
+        cyanPointLight.position.set(-4, 6, 2);
+        scene.add(cyanPointLight);
+
+        const bluePointLight = new THREE.PointLight(0x6366f1, 1.2, 25);
+        bluePointLight.position.set(8, 5, 4);
+        scene.add(bluePointLight);
+
+        // พื้นห้องปฏิบัติการดิจิทัลและเส้นกริดเรืองแสง
+        const floorGeo = new THREE.PlaneGeometry(80, 80);
+        const floorMat = new THREE.MeshStandardMaterial({
+            color: 0x050d1f,
+            roughness: 0.75,
+            metalness: 0.25
+        });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const gridHelper = new THREE.GridHelper(50, 50, 0x0ea5e9, 0x0f294a);
+        gridHelper.position.y = 0.01;
+        gridHelper.material.opacity = 0.45;
+        gridHelper.material.transparent = true;
+        scene.add(gridHelper);
+
+        // ==========================================
+        // 3. สร้างโมเดล 3D ของอุปกรณ์แต่ละชิ้น (PROCEDURAL 3D MODELS)
+        // ==========================================
+        const interactiveMeshes = []; // เก็บ Mesh สำหรับคลิกเลือกด้วย Raycaster
+        const deviceGroups = {};      // เก็บ Group ของอุปกรณ์แต่ละชิ้น
+        const animatedObjects = {
+            cloudRings: [],
+            wifiWaves: [],
+            leds: [],
+            firewallShield: null,
+            pcCpuCore: null,
+            pcScreen: null,
+            holoBadges: []
+        };
+
+        // ฟังก์ชันช่วยสร้างแท่นวางอุปกรณ์เรืองแสง (Pedestal)
+        function createPedestal(x, z, radius = 1.2, color = 0x0ea5e9) {
+            const baseGeo = new THREE.CylinderGeometry(radius, radius * 1.1, 0.14, 32);
+            const baseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 });
+            const base = new THREE.Mesh(baseGeo, baseMat);
+            base.position.set(x, 0.07, z);
+            base.receiveShadow = true;
+            scene.add(base);
+
+            const ringGeo = new THREE.RingGeometry(radius * 0.92, radius * 1.0, 32);
+            const ringMat = new THREE.MeshBasicMaterial({ color: color, side: THREE.DoubleSide });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(x, 0.15, z);
+            scene.add(ring);
+        }
+
+        // ฟังก์ชันผูกข้อมูลให้ Mesh คลิกได้
+        function registerClickable(group, deviceId) {
+            deviceGroups[deviceId] = group;
+            group.traverse(child => {
+                if (child.isMesh) {
+                    child.userData.deviceId = deviceId;
+                    interactiveMeshes.push(child);
+                }
+            });
+            scene.add(group);
+        }
+
+        // --- 3.1 สร้าง Internet Cloud ---
+        function buildInternetModel() {
+            const info = DEVICES_INFO.internet;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            // ทรงกลมแกนกลางเรืองแสง
+            const coreGeo = new THREE.IcosahedronGeometry(1.1, 2);
+            const coreMat = new THREE.MeshStandardMaterial({
+                color: 0x0284c7,
+                emissive: 0x0ea5e9,
+                emissiveIntensity: 0.65,
+                wireframe: true
+            });
+            const core = new THREE.Mesh(coreGeo, coreMat);
+            group.add(core);
+
+            // ก้อนเมฆทรงกลมซ้อนกัน
+            const cloudMat = new THREE.MeshStandardMaterial({
+                color: 0xe0f2fe,
+                emissive: 0x38bdf8,
+                emissiveIntensity: 0.25,
+                transparent: true,
+                opacity: 0.72,
+                roughness: 0.2
+            });
+            const puffPositions = [
+                [0, 0.2, 0, 0.85],
+                [-0.75, -0.1, 0.1, 0.62],
+                [0.75, -0.1, -0.1, 0.65],
+                [0.35, 0.45, 0.3, 0.55],
+                [-0.35, 0.4, -0.25, 0.52]
+            ];
+            puffPositions.forEach(([px, py, pz, r]) => {
+                const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 20), cloudMat);
+                puff.position.set(px, py, pz);
+                group.add(puff);
+            });
+
+            // วงแหวนโคจรข้อมูลรอบ Cloud
+            for (let i = 0; i < 2; i++) {
+                const ringGeo = new THREE.TorusGeometry(1.55 + i * 0.25, 0.025, 8, 48);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 3 + i * 0.5;
+                ring.rotation.y = i * 0.8;
+                group.add(ring);
+                animatedObjects.cloudRings.push(ring);
+            }
+
+            createPedestal(info.pos.x, info.pos.z, 1.3, 0x38bdf8);
+            registerClickable(group, 'internet');
+        }
+
+        // --- 3.2 สร้าง Modem / ONT ---
+        function buildModemModel() {
+            const info = DEVICES_INFO.modem;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.0, 0x60a5fa);
+
+            // ตัวกล่อง Modem สีดำด้าน
+            const boxGeo = new THREE.BoxGeometry(1.3, 0.35, 0.9);
+            const boxMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.4 });
+            const box = new THREE.Mesh(boxGeo, boxMat);
+            box.castShadow = true;
+            group.add(box);
+
+            // แถบไฟ LED ด้านหน้า 4 ดวง
+            const ledColors = [0x22c55e, 0x22c55e, 0x38bdf8, 0xf59e0b];
+            ledColors.forEach((col, idx) => {
+                const led = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.035, 8, 8),
+                    new THREE.MeshBasicMaterial({ color: col })
+                );
+                led.position.set(-0.35 + idx * 0.22, 0.05, 0.46);
+                group.add(led);
+                animatedObjects.leds.push({ mesh: led, phase: idx * 1.2 });
+            });
+
+            registerClickable(group, 'modem');
+        }
+
+        // --- 3.3 สร้าง Firewall พร้อมเกราะพลังงาน ---
+        function buildFirewallModel() {
+            const info = DEVICES_INFO.firewall;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.15, 0xf43f5e);
+
+            // ตัวเครื่อง Firewall สีแดงเข้มสไตล์อุปกรณ์ Security
+            const chassisGeo = new THREE.BoxGeometry(1.5, 0.48, 1.0);
+            const chassisMat = new THREE.MeshStandardMaterial({ color: 0x9f1239, metalness: 0.6, roughness: 0.3 });
+            const chassis = new THREE.Mesh(chassisGeo, chassisMat);
+            chassis.castShadow = true;
+            group.add(chassis);
+
+            // แผงหน้ากากสีเข้มและแถบไฟสถานะ
+            const faceGeo = new THREE.BoxGeometry(1.42, 0.36, 0.05);
+            const faceMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+            const face = new THREE.Mesh(faceGeo, faceMat);
+            face.position.set(0, 0, 0.5);
+            group.add(face);
+
+            // เกราะพลังงานโปร่งแสงป้องกันด้านหน้า (Holographic Shield)
+            const shieldGeo = new THREE.BoxGeometry(0.12, 1.85, 2.1);
+            const shieldMat = new THREE.MeshStandardMaterial({
+                color: 0xf43f5e,
+                emissive: 0xe11d48,
+                emissiveIntensity: 0.55,
+                transparent: true,
+                opacity: 0.32,
+                roughness: 0.1
+            });
+            const shield = new THREE.Mesh(shieldGeo, shieldMat);
+            shield.position.set(-0.95, 0.35, 0);
+            group.add(shield);
+            animatedObjects.firewallShield = shield;
+
+            registerClickable(group, 'firewall');
+        }
+
+        // --- 3.4 สร้าง Router ---
+        function buildRouterModel() {
+            const info = DEVICES_INFO.router;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.1, 0x00a8e8);
+
+            // ตัวเครื่อง Router
+            const bodyGeo = new THREE.BoxGeometry(1.5, 0.36, 1.05);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.25 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            body.castShadow = true;
+            group.add(body);
+
+            // แถบไฟเรืองแสงสีฟ้าด้านบน
+            const stripGeo = new THREE.BoxGeometry(1.3, 0.04, 0.08);
+            const stripMat = new THREE.MeshBasicMaterial({ color: 0x00a8e8 });
+            const strip = new THREE.Mesh(stripGeo, stripMat);
+            strip.position.set(0, 0.19, 0.35);
+            group.add(strip);
+
+            // เสาอากาศ 4 ต้น
+            const antPositions = [[-0.55, -0.4], [0.55, -0.4], [-0.65, 0.2], [0.65, 0.2]];
+            antPositions.forEach(([ax, az]) => {
+                const ant = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.03, 0.045, 0.95, 12),
+                    new THREE.MeshStandardMaterial({ color: 0x334155 })
+                );
+                ant.position.set(ax, 0.55, az);
+                ant.rotation.z = ax < 0 ? 0.15 : -0.15;
+                group.add(ant);
+            });
+
+            registerClickable(group, 'router');
+        }
+
+        // --- 3.5 สร้าง Network Switch ---
+        function buildSwitchModel() {
+            const info = DEVICES_INFO.switch;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.25, 0x818cf8);
+
+            // ตัวถัง Rack Switch 1U
+            const rackGeo = new THREE.BoxGeometry(1.9, 0.38, 1.1);
+            const rackMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.3 });
+            const rack = new THREE.Mesh(rackGeo, rackMat);
+            rack.castShadow = true;
+            group.add(rack);
+
+            // จำลองพอร์ต RJ45 2 แถว พร้อมไฟกระพริบ
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const port = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.14, 0.1, 0.04),
+                        new THREE.MeshBasicMaterial({ color: 0x020617 })
+                    );
+                    port.position.set(-0.68 + col * 0.19, 0.06 - row * 0.14, 0.56);
+                    group.add(port);
+
+                    const led = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.04, 0.03, 0.04),
+                        new THREE.MeshBasicMaterial({ color: (col % 2 === 0) ? 0x22c55e : 0x38bdf8 })
+                    );
+                    led.position.set(-0.68 + col * 0.19, 0.12 - row * 0.14, 0.56);
+                    group.add(led);
+                    animatedObjects.leds.push({ mesh: led, phase: col * 0.7 + row });
+                }
+            }
+
+            registerClickable(group, 'switch');
+        }
+
+        // --- 3.6 สร้าง Access Point (AP) ---
+        function buildAccessPointModel() {
+            const info = DEVICES_INFO.ap;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            // เสาตั้งจำลองการติดเพดาน/ผนัง
+            const pole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.05, 0.08, info.pos.y, 16),
+                new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 })
+            );
+            pole.position.set(0, -info.pos.y / 2, -0.3);
+            group.add(pole);
+
+            // จาน Access Point สีขาวทันสมัย
+            const discGeo = new THREE.CylinderGeometry(0.75, 0.65, 0.22, 32);
+            const discMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1 });
+            const disc = new THREE.Mesh(discGeo, discMat);
+            disc.castShadow = true;
+            group.add(disc);
+
+            // วงแหวนไฟ LED สีฟ้าบนตัว AP
+            const ledRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.28, 0.025, 12, 32),
+                new THREE.MeshBasicMaterial({ color: 0x00a8e8 })
+            );
+            ledRing.rotation.x = Math.PI / 2;
+            ledRing.position.y = 0.12;
+            group.add(ledRing);
+
+            // คลื่นสัญญาณ Wi-Fi 3D ขยายตัวลงด้านล่าง
+            for (let i = 0; i < 3; i++) {
+                const waveGeo = new THREE.RingGeometry(0.4, 0.46, 32);
+                const waveMat = new THREE.MeshBasicMaterial({
+                    color: 0xc084fc,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.6
+                });
+                const wave = new THREE.Mesh(waveGeo, waveMat);
+                wave.rotation.x = Math.PI / 2;
+                group.add(wave);
+                animatedObjects.wifiWaves.push({ mesh: wave, offset: i * 0.33 });
+            }
+
+            registerClickable(group, 'ap');
+        }
+
+        // --- 3.7 สร้าง Computer System Workstation (Hardware + Software + Peopleware + Data) ---
+        function buildComputerSystemModel() {
+            const info = DEVICES_INFO.computer;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.85, 0x34d399);
+
+            // โต๊ะทำงาน (Desk)
+            const deskTop = new THREE.Mesh(
+                new THREE.BoxGeometry(2.6, 0.1, 1.4),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+            );
+            deskTop.position.set(0, -0.35, 0);
+            deskTop.castShadow = true;
+            group.add(deskTop);
+
+            // ขาโต๊ะ 2 ข้าง
+            [-1.15, 1.15].forEach(lx => {
+                const leg = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.1, 0.85, 1.2),
+                    new THREE.MeshStandardMaterial({ color: 0x0f172a })
+                );
+                leg.position.set(lx, -0.8, 0);
+                group.add(leg);
+            });
+
+            // 1) System Unit / PC Tower (แสดงส่วน Process & Hardware)
+            const tower = new THREE.Mesh(
+                new THREE.BoxGeometry(0.52, 1.05, 1.05),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 })
+            );
+            tower.position.set(0.85, 0.22, -0.05);
+            tower.castShadow = true;
+            group.add(tower);
+
+            // แกน CPU เรืองแสงด้านในเคส (Hardware Processing)
+            const cpuCore = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.2, 0),
+                new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.9 })
+            );
+            cpuCore.position.set(0.85, 0.3, 0.49);
+            group.add(cpuCore);
+            animatedObjects.pcCpuCore = cpuCore;
+
+            // 2) จอภาพ Monitor (แสดง Output & Software UI)
+            const stand = new THREE.Mesh(
+                new THREE.BoxGeometry(0.15, 0.35, 0.15),
+                new THREE.MeshStandardMaterial({ color: 0x334155 })
+            );
+            stand.position.set(-0.3, -0.15, -0.25);
+            group.add(stand);
+
+            const monitorFrame = new THREE.Mesh(
+                new THREE.BoxGeometry(1.45, 0.88, 0.08),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a })
+            );
+            monitorFrame.position.set(-0.3, 0.42, -0.2);
+            monitorFrame.castShadow = true;
+            group.add(monitorFrame);
+
+            const screenMat = new THREE.MeshStandardMaterial({
+                color: 0x0284c7,
+                emissive: 0x0ea5e9,
+                emissiveIntensity: 0.6
+            });
+            const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.78), screenMat);
+            screen.position.set(-0.3, 0.42, -0.155);
+            group.add(screen);
+            animatedObjects.pcScreen = screen;
+
+            // 3) คีย์บอร์ดและเมาส์ (Input Devices)
+            const keyboard = new THREE.Mesh(
+                new THREE.BoxGeometry(0.75, 0.04, 0.28),
+                new THREE.MeshStandardMaterial({ color: 0x334155 })
+            );
+            keyboard.position.set(-0.4, -0.28, 0.32);
+            group.add(keyboard);
+
+            const mouse = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.04, 0.22),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+            );
+            mouse.position.set(0.18, -0.28, 0.32);
+            group.add(mouse);
+
+            // สัญลักษณ์โฮโลแกรมลอยเหนือเครื่อง แทน 4 องค์ประกอบ (Hardware, Software, Peopleware, Data)
+            const badgeColors = [0x38bdf8, 0x818cf8, 0xfbbf24, 0x34d399];
+            badgeColors.forEach((col, i) => {
+                const angle = (i / 4) * Math.PI * 2;
+                const gem = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.13, 0),
+                    new THREE.MeshBasicMaterial({ color: col })
+                );
+                gem.position.set(Math.cos(angle) * 0.9, 1.35, Math.sin(angle) * 0.6);
+                group.add(gem);
+                animatedObjects.holoBadges.push({ mesh: gem, baseAngle: angle });
+            });
+
+            registerClickable(group, 'computer');
+        }
+
+        // --- 3.8 สร้าง Wireless Laptop / Mobile Client ---
+        function buildMobileClientModel() {
+            const info = DEVICES_INFO.mobile;
+            const group = new THREE.Group();
+            group.position.copy(info.pos);
+
+            createPedestal(info.pos.x, info.pos.z, 1.15, 0xfbbf24);
+
+            // โต๊ะเล็กวางโน้ตบุ๊ก
+            const stand = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.65, 0.75, 0.55, 24),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b })
+            );
+            stand.position.y = -0.35;
+            group.add(stand);
+
+            // ฐานโน้ตบุ๊ก
+            const base = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.05, 0.68),
+                new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7 })
+            );
+            base.position.set(0, -0.05, 0.05);
+            group.add(base);
+
+            // หน้าจอโน้ตบุ๊กเปิดทำมุม 110 องศา
+            const lid = new THREE.Mesh(
+                new THREE.BoxGeometry(0.95, 0.62, 0.04),
+                new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 })
+            );
+            lid.position.set(0, 0.24, -0.28);
+            lid.rotation.x = -0.25;
+            group.add(lid);
+
+            const laptopScreen = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.88, 0.54),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+            );
+            laptopScreen.position.set(0, 0.24, -0.255);
+            laptopScreen.rotation.x = -0.25;
+            group.add(laptopScreen);
+
+            registerClickable(group, 'mobile');
+        }
+
+        // เรียกสร้างโมเดลทั้งหมด
+        buildInternetModel();
+        buildModemModel();
+        buildFirewallModel();
+        buildRouterModel();
+        buildSwitchModel();
+        buildAccessPointModel();
+        buildComputerSystemModel();
+        buildMobileClientModel();
+
+        // ==========================================
+        // 4. สร้างสายเคเบิลและการเชื่อมต่อระหว่างอุปกรณ์ (3D CABLES)
+        // ==========================================
+        const connectionsList = [
+            { from: 'internet', to: 'modem', color: 0x38bdf8, dashed: false },
+            { from: 'modem', to: 'firewall', color: 0x60a5fa, dashed: false },
+            { from: 'firewall', to: 'router', color: 0xf43f5e, dashed: false },
+            { from: 'router', to: 'switch', color: 0x00a8e8, dashed: false },
+            { from: 'switch', to: 'computer', color: 0x34d399, dashed: false },
+            { from: 'switch', to: 'ap', color: 0xc084fc, dashed: false },
+            { from: 'ap', to: 'mobile', color: 0xfbbf24, dashed: true } // เชื่อมต่อไร้สาย Wi-Fi
+        ];
+
+        const connectionCurves = {};
+
+        connectionsList.forEach(conn => {
+            const p1 = DEVICES_INFO[conn.from].pos.clone();
+            const p2 = DEVICES_INFO[conn.to].pos.clone();
+
+            // ปรับจุดเชื่อมต่อให้ดูสมจริงใกล้พื้น/ตัวเครื่อง
+            if (conn.from !== 'internet' && conn.from !== 'ap') p1.y = 0.65;
+            if (conn.to !== 'internet' && conn.to !== 'ap') p2.y = 0.65;
+
+            const mid = p1.clone().lerp(p2, 0.5);
+            mid.y += conn.dashed ? 0.6 : -0.25; // เส้นโค้งสวยงาม
+
+            const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+            connectionCurves[`${conn.from}->${conn.to}`] = curve;
+            connectionCurves[`${conn.to}->${conn.from}`] = new THREE.QuadraticBezierCurve3(p2, mid, p1);
+
+            if (!conn.dashed) {
+                // สายเคเบิล 3D แบบท่อเรืองแสง
+                const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.04, 8, false);
+                const tubeMat = new THREE.MeshStandardMaterial({
+                    color: conn.color,
+                    emissive: conn.color,
+                    emissiveIntensity: 0.45,
+                    roughness: 0.3
+                });
+                const tube = new THREE.Mesh(tubeGeo, tubeMat);
+                scene.add(tube);
+            } else {
+                // เส้นประแทนการเชื่อมต่อไร้สาย Wi-Fi
+                const points = curve.getPoints(30);
+                const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+                const lineMat = new THREE.LineDashedMaterial({
+                    color: conn.color,
+                    dashSize: 0.25,
+                    gapSize: 0.18
+                });
+                const line = new THREE.Line(lineGeo, lineMat);
+                line.computeLineDistances();
+                scene.add(line);
+            }
+        });
+
+        // ==========================================
+        // 5. ระบบจำลองการเดินทางของแพ็กเก็ตข้อมูล (REAL-TIME PACKET SIMULATION)
+        // ==========================================
+        let simState = {
+            active: false,
+            mode: null, // 'normal' | 'attack' | 'ipos'
+            stepIndex: 0,
+            progress: 0,
+            packetMesh: null,
+            explosionParticles: []
+        };
+
+        // เส้นทางจำลองสำหรับโหมดส่งข้อมูลเว็บปกติ (Request -> Response)
+        const normalTrafficSteps = [
+            { path: 'computer->switch', msg: '1/8 [PC -> Switch]: คอมพิวเตอร์ส่งคำขอเปิดเว็บไซต์ (HTTP Request) ผ่านสาย LAN ไปยัง Switch' },
+            { path: 'switch->router', msg: '2/8 [Switch -> Router]: Switch อ่าน MAC Address แล้วส่งต่อแพ็กเก็ตไปยัง Router' },
+            { path: 'router->firewall', msg: '3/8 [Router -> Firewall]: Router แปลง IP ภายในเป็น IP สาธารณะ (NAT) และส่งผ่าน Firewall' },
+            { path: 'firewall->modem', msg: '4/8 [Firewall -> Modem]: Firewall ตรวจสอบความปลอดภัยขาออก อนุญาตให้ผ่านไปยัง Modem' },
+            { path: 'modem->internet', msg: '5/8 [Modem -> Internet]: Modem แปลงสัญญาณดิจิทัลเป็นแสง Fiber ส่งสู่เซิร์ฟเวอร์บนอินเทอร์เน็ต' },
+            { path: 'internet->modem', msg: '6/8 [Internet -> Modem]: เซิร์ฟเวอร์ส่งข้อมูลหน้าเว็บ (Web Data) กลับมาที่ Modem' },
+            { path: 'modem->firewall', msg: '7/8 [Modem -> Firewall -> Router]: ข้อมูลผ่านการตรวจสอบและส่งกลับเข้าสู่เครือข่ายภายใน' },
+            { path: 'router->switch', msg: '8/8 [Router -> Switch -> PC]: ข้อมูลเดินทางกลับถึงหน้าจอคอมพิวเตอร์เรียบร้อยสมบูรณ์!' }
+        ];
+
+        // เส้นทางจำลองการโจมตีทางไซเบอร์
+        const attackTrafficSteps = [
+            { path: 'internet->modem', msg: '1/3 [คำเตือน! Internet -> Modem]: ตรวจพบแพ็กเก็ตมัลแวร์ (Malicious Packet) ถูกส่งมาจากภายนอก' },
+            { path: 'modem->firewall', msg: '2/3 [Modem -> Firewall]: แพ็กเก็ตอันตรายกำลังพุ่งเข้าสู่ด่านตรวจสอบของ Firewall!' },
+            { path: 'firewall_block', msg: '3/3 [BLOCKED BY FIREWALL]: เกราะ Firewall ตรวจพบภัยคุกคามและทำลายแพ็กเก็ตทิ้งทันที! เครือข่ายปลอดภัย 100%' }
+        ];
+
+        // ขั้นตอนจำลองวงจร IPOS ของคอมพิวเตอร์
+        const iposSteps = [
+            { stage: 'INPUT', msg: '1/4 [INPUT - หน่วยรับข้อมูล]: ผู้ใช้พิมพ์คำสั่งผ่านคีย์บอร์ดและคลิกเมาส์ ป้อนข้อมูลดิบเข้าสู่ระบบ' },
+            { stage: 'PROCESS', msg: '2/4 [PROCESS - หน่วยประมวลผล]: ซีพียู (CPU) และ RAM ภายในเคสทำงานร่วมกับซอฟต์แวร์เพื่อประมวลผลข้อมูล' },
+            { stage: 'OUTPUT', msg: '3/4 [OUTPUT - หน่วยแสดงผล]: จอภาพ (Monitor) แสดงผลลัพธ์สารสนเทศออกมาให้ผู้ใช้งานเห็น' },
+            { stage: 'STORAGE', msg: '4/4 [STORAGE - หน่วยจัดเก็บข้อมูล]: บันทึกไฟล์สารสนเทศลงในหน่วยความจำ SSD เพื่อเก็บไว้ใช้งานในอนาคต' }
+        ];
+
+        function createPacketMesh(isMalicious = false) {
+            if (simState.packetMesh) {
+                scene.remove(simState.packetMesh);
+            }
+            const geo = isMalicious
+                ? new THREE.OctahedronGeometry(0.28, 0)
+                : new THREE.SphereGeometry(0.22, 16, 16);
+            const mat = new THREE.MeshBasicMaterial({
+                color: isMalicious ? 0xff1e56 : 0x00f5d4
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+
+            // เพิ่มแสง PointLight ติดไปกับแพ็กเก็ต
+            const pLight = new THREE.PointLight(isMalicious ? 0xff1e56 : 0x00f5d4, 2, 5);
+            mesh.add(pLight);
+
+            scene.add(mesh);
+            simState.packetMesh = mesh;
+        }
+
+        // สร้างเอฟเฟกต์ระเบิดกระจายเมื่อ Firewall บล็อกแพ็กเก็ตสำเร็จ
+        function triggerFirewallBlockEffect(position) {
+            if (animatedObjects.firewallShield) {
+                animatedObjects.firewallShield.material.opacity = 0.9;
+                animatedObjects.firewallShield.material.emissiveIntensity = 1.8;
+                setTimeout(() => {
+                    if (animatedObjects.firewallShield) {
+                        animatedObjects.firewallShield.material.opacity = 0.32;
+                        animatedObjects.firewallShield.material.emissiveIntensity = 0.55;
+                    }
+                }, 600);
+            }
+
+            for (let i = 0; i < 22; i++) {
+                const p = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.08, 0.08, 0.08),
+                    new THREE.MeshBasicMaterial({ color: (i % 2 === 0) ? 0xf43f5e : 0xfbbf24 })
+                );
+                p.position.copy(position);
+                const vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.16,
+                    Math.random() * 0.15,
+                    (Math.random() - 0.5) * 0.16
+                );
+                scene.add(p);
+                simState.explosionParticles.push({ mesh: p, vel: vel, life: 1.0 });
+            }
+        }
+
+        function startSimulation(mode) {
+            stopSimulation(false);
+            simState.active = true;
+            simState.mode = mode;
+            simState.stepIndex = 0;
+            simState.progress = 0;
+
+            document.getElementById('btn-sim-stop').classList.remove('hidden');
+            const dot = document.getElementById('sim-indicator-dot');
+            const titleEl = document.getElementById('sim-mode-title');
+            const logEl = document.getElementById('sim-live-log');
+
+            if (mode === 'normal') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 animate-ping shrink-0';
+                titleEl.textContent = 'กำลังจำลอง: การรับ-ส่งข้อมูลเว็บไซต์ปกติ (HTTP/TCP)';
+                titleEl.className = 'text-xs font-bold text-sky-400 uppercase tracking-wide';
+                logEl.textContent = normalTrafficSteps[0].msg;
+                createPacketMesh(false);
+                setCameraPreset('overview');
+            } else if (mode === 'attack') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shrink-0';
+                titleEl.textContent = 'กำลังจำลอง: การป้องกันภัยคุกคามด้วย Firewall';
+                titleEl.className = 'text-xs font-bold text-rose-400 uppercase tracking-wide';
+                logEl.textContent = attackTrafficSteps[0].msg;
+                createPacketMesh(true);
+                focusCameraOn(new THREE.Vector3(-5, 2.2, 0), new THREE.Vector3(-5, 4.5, 8.5));
+            } else if (mode === 'ipos') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0';
+                titleEl.textContent = 'กำลังจำลอง: วงจรการทำงานระบบคอมพิวเตอร์ (IPOS Cycle)';
+                titleEl.className = 'text-xs font-bold text-amber-400 uppercase tracking-wide';
+                logEl.textContent = iposSteps[0].msg;
+                setCameraPreset('computer');
+                selectDevice('computer', false);
+            }
+        }
+
+        function stopSimulation(resetBanner = true) {
+            simState.active = false;
+            simState.mode = null;
+            if (simState.packetMesh) {
+                scene.remove(simState.packetMesh);
+                simState.packetMesh = null;
+            }
+            document.getElementById('btn-sim-stop').classList.add('hidden');
+
+            if (resetBanner) {
+                const dot = document.getElementById('sim-indicator-dot');
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-cyber-400 animate-ping shrink-0';
+                const titleEl = document.getElementById('sim-mode-title');
+                titleEl.textContent = 'โหมดสำรวจอิสระ (Interactive Explore)';
+                titleEl.className = 'text-xs font-bold text-cyber-400 uppercase tracking-wide';
+                document.getElementById('sim-live-log').textContent = 'คลิกเลือกอุปกรณ์ 3D ชิ้นใดก็ได้เพื่อดูข้อมูล หรือกดปุ่มจำลองด้านล่าง';
+            }
+        }
+
+        // ==========================================
+        // 6. ระบบควบคุมกล้องและการคลิกเลือกอุปกรณ์ (RAYCASTER & CAMERA)
+        // ==========================================
+        let cameraAnim = {
+            active: false,
+            targetPos: new THREE.Vector3(),
+            targetLookAt: new THREE.Vector3()
+        };
+
+        function focusCameraOn(lookAtVec, camPosVec) {
+            cameraAnim.active = true;
+            cameraAnim.targetLookAt.copy(lookAtVec);
+            cameraAnim.targetPos.copy(camPosVec);
+        }
+
+        function setCameraPreset(preset) {
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.classList.remove('bg-cyber-500', 'text-cyber-950', 'font-semibold');
+                btn.classList.add('text-slate-300');
+            });
+            const activeBtn = document.getElementById(`cam-${preset}`);
+            if (activeBtn) {
+                activeBtn.classList.remove('text-slate-300');
+                activeBtn.classList.add('bg-cyber-500', 'text-cyber-950', 'font-semibold');
+            }
+
+            if (preset === 'overview') {
+                focusCameraOn(new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(0, 10.5, 17.5));
+            } else if (preset === 'network') {
+                focusCameraOn(new THREE.Vector3(-2.5, 1.2, -2), new THREE.Vector3(-2.5, 6.2, 8.8));
+            } else if (preset === 'computer') {
+                focusCameraOn(new THREE.Vector3(9.5, 1.3, 1.5), new THREE.Vector3(9.5, 4.0, 6.8));
+            }
+        }
+
+        // สร้างรายการอุปกรณ์ใน Sidebar และป้ายชื่อลอย 3D
+        const labelsLayer = document.getElementById('labels-layer');
+        const sidebarList = document.getElementById('sidebar-device-list');
+        const labelElements = {};
+        let show3DLabels = true;
+
+        Object.values(DEVICES_INFO).forEach(dev => {
+            // 1. สร้างปุ่มใน Sidebar
+            const btn = document.createElement('button');
+            btn.className = "w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800/90 hover:text-white transition-all flex items-center gap-2.5";
+            btn.innerHTML = `
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${dev.color}"></span>
+                <span class="truncate">${dev.shortName}</span>
+            `;
+            btn.onclick = () => selectDevice(dev.id, true);
+            sidebarList.appendChild(btn);
+
+            // 2. สร้างป้ายชื่อ 3D Label
+            const lbl = document.createElement('div');
+            lbl.className = "device-label glass-panel px-2.5 py-1 rounded-xl text-[11px] font-semibold text-white border border-slate-700/80 shadow-md flex items-center gap-1.5 whitespace-nowrap";
+            lbl.innerHTML = `
+                <span class="w-2 h-2 rounded-full" style="background-color: ${dev.color}"></span>
+                <span>${dev.shortName}</span>
+            `;
+            lbl.onclick = (e) => {
+                e.stopPropagation();
+                selectDevice(dev.id, true);
+            };
+            labelsLayer.appendChild(lbl);
+            labelElements[dev.id] = lbl;
+        });
+
+        function toggleLabels() {
+            show3DLabels = !show3DLabels;
+            labelsLayer.style.display = show3DLabels ? 'block' : 'none';
+            const btn = document.getElementById('toggle-labels-btn');
+            btn.classList.toggle('opacity-50', !show3DLabels);
+        }
+
+        // เปิด Inspector Card แสดงรายละเอียดอุปกรณ์
+        function selectDevice(deviceId, moveCamera = true) {
+            const dev = DEVICES_INFO[deviceId];
+            if (!dev) return;
+
+            if (moveCamera) {
+                focusCameraOn(dev.pos, dev.camOffset);
+            }
+
+            document.getElementById('insp-category').textContent = dev.category;
+            document.getElementById('insp-title').textContent = dev.name;
+            document.getElementById('insp-subtitle').textContent = dev.layer;
+            document.getElementById('insp-desc').textContent = dev.desc;
+            document.getElementById('insp-details').textContent = dev.details;
+
+            const specsContainer = document.getElementById('insp-specs');
+            specsContainer.innerHTML = '';
+            dev.specs.forEach(s => {
+                specsContainer.innerHTML += `
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-2">
+                        <span class="text-[10px] text-slate-400 block">${s.label}</span>
+                        <span class="text-xs text-cyber-300 font-semibold">${s.value}</span>
+                    </div>
+                `;
+            });
+
+            const panel = document.getElementById('inspector-panel');
+            panel.classList.remove('translate-x-[115%]');
+            panel.classList.add('translate-x-0');
+        }
+
+        function closeInspector() {
+            const panel = document.getElementById('inspector-panel');
+            panel.classList.remove('translate-x-0');
+            panel.classList.add('translate-x-[115%]');
+        }
+
+        // ตรวจจับการคลิกหรือแตะบนโมเดล 3D ด้วย Raycaster
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+            cameraAnim.active = false; // ยกเลิกการเลื่อนกล้องอัตโนมัติทันทีเมื่อผู้ใช้เริ่มลากเอง
+        });
+
+        renderer.domElement.addEventListener('pointerup', (e) => {
+            const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+            if (moveDist > 6) return; // เป็นการลากหมุนกล้อง ไม่ใช่การคลิกเลือก
+
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+            const intersects = raycaster.intersectObjects(interactiveMeshes, false);
+
+            if (intersects.length > 0) {
+                const clickedId = intersects[0].object.userData.deviceId;
+                if (clickedId) {
+                    selectDevice(clickedId, true);
+                }
+            }
+        });
+
+        // ==========================================
+        // 7. ลูปแอนิเมชันหลัก 60FPS (MAIN ANIMATION LOOP)
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function updateLabelsProjection() {
+            if (!show3DLabels) return;
+            Object.values(DEVICES_INFO).forEach(dev => {
+                const lbl = labelElements[dev.id];
+                const pos3D = dev.pos.clone();
+                pos3D.y += (dev.id === 'internet') ? 1.75 : (dev.id === 'computer' ? 1.85 : 1.15);
+
+                pos3D.project(camera);
+                // ซ่อนป้ายหากอยู่ด้านหลังกล้อง
+                if (pos3D.z > 1) {
+                    lbl.style.opacity = '0';
+                    lbl.style.pointerEvents = 'none';
+                } else {
+                    const x = (pos3D.x * 0.5 + 0.5) * window.innerWidth;
+                    const y = (-(pos3D.y * 0.5) + 0.5) * window.innerHeight;
+                    lbl.style.left = `${x}px`;
+                    lbl.style.top = `${y}px`;
+                    lbl.style.opacity = '1';
+                    lbl.style.pointerEvents = 'auto';
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+
+            // 1. แอนิเมชันหมุนวงแหวน Cloud
+            animatedObjects.cloudRings.forEach((ring, i) => {
+                ring.rotation.z += dt * (0.6 + i * 0.25);
+                ring.rotation.x += dt * 0.2;
+            });
+
+            // 2. แอนิเมชันคลื่น Wi-Fi จาก Access Point
+            animatedObjects.wifiWaves.forEach(item => {
+                const cycle = (elapsed * 0.7 + item.offset) % 1;
+                const scale = 0.5 + cycle * 2.6;
+                item.mesh.scale.set(scale, scale, 1);
+                item.mesh.position.y = -0.15 - cycle * 2.2;
+                item.mesh.material.opacity = (1 - cycle) * 0.65;
+            });
+
+            // 3. ไฟ LED กระพริบตามอุปกรณ์
+            animatedObjects.leds.forEach(ledObj => {
+                const blink = Math.sin(elapsed * 6 + ledObj.phase) > 0;
+                ledObj.mesh.visible = blink;
+            });
+
+            // 4. เหรียญโฮโลแกรมรอบระบบคอมพิวเตอร์ (4 องค์ประกอบ)
+            animatedObjects.holoBadges.forEach(b => {
+                const a = b.baseAngle + elapsed * 0.8;
+                b.mesh.position.x = Math.cos(a) * 0.95;
+                b.mesh.position.z = Math.sin(a) * 0.65;
+                b.mesh.position.y = 1.35 + Math.sin(elapsed * 2.5 + b.baseAngle) * 0.08;
+                b.mesh.rotation.y += dt * 1.5;
+            });
+
+            // 5. อัปเดตการจำลอง Packet Flow
+            if (simState.active) {
+                if (simState.mode === 'normal') {
+                    const step = normalTrafficSteps[simState.stepIndex];
+                    const curve = connectionCurves[step.path];
+                    simState.progress += dt * 0.75;
+
+                    if (curve && simState.packetMesh) {
+                        const pt = curve.getPoint(Math.min(simState.progress, 1));
+                        simState.packetMesh.position.copy(pt);
+                    }
+
+                    if (simState.progress >= 1) {
+                        simState.progress = 0;
+                        simState.stepIndex++;
+                        if (simState.stepIndex >= normalTrafficSteps.length) {
+                            simState.stepIndex = 0; // วนลูปต่อเนื่อง
+                        }
+                        document.getElementById('sim-live-log').textContent = normalTrafficSteps[simState.stepIndex].msg;
+                    }
+                } else if (simState.mode === 'attack') {
+                    const step = attackTrafficSteps[simState.stepIndex];
+                    if (step.path !== 'firewall_block') {
+                        const curve = connectionCurves[step.path];
+                        simState.progress += dt * 0.85;
+                        if (curve && simState.packetMesh) {
+                            const pt = curve.getPoint(Math.min(simState.progress, 1));
+                            simState.packetMesh.position.copy(pt);
+                            simState.packetMesh.rotation.y += dt * 6;
+                        }
+                        if (simState.progress >= 1) {
+                            simState.progress = 0;
+                            simState.stepIndex++;
+                            document.getElementById('sim-live-log').textContent = attackTrafficSteps[simState.stepIndex].msg;
+                            if (attackTrafficSteps[simState.stepIndex].path === 'firewall_block') {
+                                if (simState.packetMesh) simState.packetMesh.visible = false;
+                                triggerFirewallBlockEffect(new THREE.Vector3(-3.95, 1.0, -2.5));
+                            }
+                        }
+                    } else {
+                        // รอ 2.2 วินาทีหลังบล็อกแล้วเริ่มรอบใหม่
+                        simState.progress += dt * 0.45;
+                        if (simState.progress >= 1) {
+                            simState.progress = 0;
+                            simState.stepIndex = 0;
+                            if (simState.packetMesh) simState.packetMesh.visible = true;
+                            document.getElementById('sim-live-log').textContent = attackTrafficSteps[0].msg;
+                        }
+                    }
+                } else if (simState.mode === 'ipos') {
+                    simState.progress += dt * 0.35;
+                    const stage = iposSteps[simState.stepIndex].stage;
+
+                    // เน้นแสงตามขั้นตอน IPOS
+                    if (animatedObjects.pcCpuCore) {
+                        animatedObjects.pcCpuCore.rotation.y += dt * (stage === 'PROCESS' ? 8 : 1.5);
+                        animatedObjects.pcCpuCore.scale.setScalar(stage === 'PROCESS' ? 1.45 : 1.0);
+                    }
+                    if (animatedObjects.pcScreen) {
+                        animatedObjects.pcScreen.material.emissiveIntensity = (stage === 'OUTPUT') ? 1.4 : 0.5;
+                    }
+
+                    if (simState.progress >= 1) {
+                        simState.progress = 0;
+                        simState.stepIndex = (simState.stepIndex + 1) % iposSteps.length;
+                        document.getElementById('sim-live-log').textContent = iposSteps[simState.stepIndex].msg;
+                    }
+                }
+            }
+
+            // 6. อัปเดตอนุภาคระเบิดของ Firewall
+            for (let i = simState.explosionParticles.length - 1; i >= 0; i--) {
+                const p = simState.explosionParticles[i];
+                p.mesh.position.add(p.vel);
+                p.vel.y -= 0.005;
+                p.life -= dt * 1.4;
+                p.mesh.scale.setScalar(Math.max(p.life, 0.01));
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    simState.explosionParticles.splice(i, 1);
+                }
+            }
+
+            // 7. การเคลื่อนที่กล้องแบบนุ่มนวล (Smooth Camera Interpolation)
+            if (cameraAnim.active) {
+                camera.position.lerp(cameraAnim.targetPos, 0.06);
+                controls.target.lerp(cameraAnim.targetLookAt, 0.08);
+                if (camera.position.distanceTo(cameraAnim.targetPos) < 0.05) {
+                    cameraAnim.active = false;
+                }
+            }
+
+            controls.update();
+            updateLabelsProjection();
+            renderer.render(scene, camera);
+        }
+
+        // รองรับการปรับขนาดหน้าจอ
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // เริ่มทำงานเมื่อโหลดหน้าเว็บเสร็จสมบูรณ์
+        window.onload = function () {
+            animate();
+        };
+
+        // ==========================================
+        // 8. ระบบแบบทดสอบความรู้ (INTERACTIVE QUIZ MODAL)
+        // ==========================================
+        const quizData = [
+            {
+                q: "1. จากการจำลอง 3D เมื่อแพ็กเก็ตมัลแวร์พุ่งมาจาก Internet ผ่าน Modem อุปกรณ์ใดทำหน้าที่สร้างเกราะป้องกันและทำลายแพ็กเก็ตอันตรายทิ้ง?",
+                opts: ["Switch (สวิตช์)", "Firewall (ไฟร์วอลล์)", "Access Point", "Modem"],
+                ans: 1,
+                exp: "ถูกต้อง! Firewall ทำหน้าที่คัดกรองทราฟฟิกและป้องกันภัยคุกคามทางไซเบอร์ก่อนเข้าสู่เครือข่ายภายใน"
+            },
+            {
+                q: "2. อุปกรณ์ใดทำหน้าที่แปลงสัญญาณแสง Fiber Optic จากผู้ให้บริการอินเทอร์เน็ต (ISP) ให้กลายเป็นสัญญาณดิจิทัล?",
+                opts: ["Router", "Modem / ONT", "Switch", "NIC"],
+                ans: 1,
+                exp: "ถูกต้อง! Modem (หรือ ONT ในระบบไฟเบอร์) ทำหน้าที่แปลงสัญญาณสื่อสารภายนอกให้เป็นสัญญาณดิจิทัล"
+            },
+            {
+                q: "3. อุปกรณ์ใดทำหน้าที่จัดหาเส้นทางข้ามเครือข่าย (Routing) และแจกหมายเลข IP Address อัตโนมัติ (DHCP) ให้อุปกรณ์ในบ้านหรือสำนักงาน?",
+                opts: ["Router (เราเตอร์)", "Switch (สวิตช์)", "Repeater", "Monitor"],
+                ans: 0,
+                exp: "ถูกต้อง! Router ทำหน้าที่จัดเส้นทางในระดับ Network Layer (Layer 3) และแจก IP Address ผ่าน DHCP"
+            },
+            {
+                q: "4. ในระบบคอมพิวเตอร์ องค์ประกอบใดทำหน้าที่เป็น 'ชุดคำสั่งหรือโปรแกรม' ที่คอยสั่งงานให้ฮาร์ดแวร์ทำงาน?",
+                opts: ["ฮาร์ดแวร์ (Hardware)", "ซอฟต์แวร์ (Software)", "บุคลากร (Peopleware)", "ข้อมูล (Data)"],
+                ans: 1,
+                exp: "ถูกต้อง! ซอฟต์แวร์ (Software) เช่น ระบบปฏิบัติการและแอปพลิเคชัน เป็นชุดคำสั่งควบคุมการทำงานของฮาร์ดแวร์"
+            },
+            {
+                q: "5. ในวงจรการทำงานพื้นฐานของคอมพิวเตอร์ (IPOS Cycle) ขั้นตอนใดเกิดขึ้นภายในเคสคอมพิวเตอร์โดยมี CPU เป็นหัวใจหลัก?",
+                opts: ["Input (รับข้อมูล)", "Process (ประมวลผล)", "Output (แสดงผล)", "Storage (จัดเก็บ)"],
+                ans: 1,
+                exp: "ถูกต้อง! ขั้นตอน Process คือการนำข้อมูลมาคำนวณและประมวลผลโดยหน่วยประมวลผลกลาง (CPU)"
+            }
+        ];
+
+        let qIndex = 0;
+        let qScore = 0;
+        let qAnswered = false;
+
+        function openQuizModal() {
+            const modal = document.getElementById('quiz-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            restartQuiz();
+        }
+
+        function closeQuizModal() {
+            const modal = document.getElementById('quiz-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function renderQuizQuestion() {
+            qAnswered = false;
+            const item = quizData[qIndex];
+            document.getElementById('q-progress').textContent = `ข้อที่ ${qIndex + 1} / ${quizData.length}`;
+            document.getElementById('q-score').textContent = `คะแนน: ${qScore}`;
+            document.getElementById('q-text').textContent = item.q;
+
+            const optsEl = document.getElementById('q-options');
+            optsEl.innerHTML = '';
+            item.opts.forEach((opt, i) => {
+                const b = document.createElement('button');
+                b.className = "q-opt w-full text-left p-3.5 rounded-2xl border border-slate-700 bg-slate-900/80 hover:border-cyber-400 text-xs sm:text-sm text-slate-200 transition-all flex items-center gap-3";
+                b.innerHTML = `<span class="w-6 h-6 rounded-lg bg-slate-800 text-cyber-400 font-bold text-xs flex items-center justify-center shrink-0">${['ก', 'ข', 'ค', 'ง'][i]}</span><span>${opt}</span>`;
+                b.onclick = () => checkQuizAnswer(i);
+                optsEl.appendChild(b);
+            });
+
+            document.getElementById('q-feedback').classList.add('hidden');
+            document.getElementById('q-next-btn').classList.add('hidden');
+        }
+
+        function checkQuizAnswer(selected) {
+            if (qAnswered) return;
+            qAnswered = true;
+            const item = quizData[qIndex];
+            const btns = document.querySelectorAll('.q-opt');
+            const fb = document.getElementById('q-feedback');
+
+            btns.forEach((b, i) => {
+                b.disabled = true;
+                if (i === item.ans) {
+                    b.classList.remove('border-slate-700', 'bg-slate-900/80');
+                    b.classList.add('border-emerald-500', 'bg-emerald-500/20', 'text-white');
+                } else if (i === selected) {
+                    b.classList.remove('border-slate-700', 'bg-slate-900/80');
+                    b.classList.add('border-rose-500', 'bg-rose-500/20', 'text-rose-200');
+                }
+            });
+
+            if (selected === item.ans) {
+                qScore++;
+                document.getElementById('q-score').textContent = `คะแนน: ${qScore}`;
+                fb.className = "mt-5 p-3.5 rounded-2xl text-xs sm:text-sm font-body leading-relaxed border border-emerald-500/40 bg-emerald-500/15 text-emerald-200";
+                fb.innerHTML = `<strong class="text-emerald-400">ยอดเยี่ยม!</strong> ${item.exp}`;
+            } else {
+                fb.className = "mt-5 p-3.5 rounded-2xl text-xs sm:text-sm font-body leading-relaxed border border-rose-500/40 bg-rose-500/15 text-rose-200";
+                fb.innerHTML = `<strong class="text-rose-400">ยังไม่ถูกต้อง:</strong> ${item.exp}`;
+            }
+            fb.classList.remove('hidden');
+
+            const nextBtn = document.getElementById('q-next-btn');
+            nextBtn.textContent = (qIndex === quizData.length - 1) ? "ดูผลคะแนน" : "ข้อถัดไป";
+            nextBtn.classList.remove('hidden');
+        }
+
+        function nextQuizQuestion() {
+            qIndex++;
+            if (qIndex < quizData.length) {
+                renderQuizQuestion();
+            } else {
+                document.getElementById('quiz-content').classList.add('hidden');
+                document.getElementById('quiz-summary').classList.remove('hidden');
+                document.getElementById('q-final-score').textContent = `${qScore} / ${quizData.length} คะแนน`;
+                document.getElementById('q-final-msg').textContent = qScore >= 4
+                    ? "ยอดเยี่ยมมาก! คุณเข้าใจการทำงานของอุปกรณ์เครือข่ายและระบบคอมพิวเตอร์จากการจำลอง 3D เป็นอย่างดี"
+                    : "เยี่ยมมาก! ลองสำรวจอุปกรณ์แต่ละชิ้นในฉาก 3D เพิ่มเติมเพื่อทบทวนรายละเอียดได้ตลอดเวลา";
+            }
+        }
+
+        function restartQuiz() {
+            qIndex = 0;
+            qScore = 0;
+            document.getElementById('quiz-content').classList.remove('hidden');
+            document.getElementById('quiz-summary').classList.add('hidden');
+            renderQuizQuestion();
+        }
+    </script>
+</body>
+</html>
